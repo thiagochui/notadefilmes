@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Placar de Filmes</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef0f7;--card:#fff;--ink:#1b1a33;--mute:#5d5c78;--line:#d9dbe8;--acc:#4b35d6;--on:#fff}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#14132a;--card:#201f3d;--ink:#f1f0fa;--mute:#a9a7c8;--line:#35335c;--acc:#a999ff;--on:#14132a}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Bricolage Grotesque",system-ui,sans-serif;padding:calc(24px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom))}
+main{max-width:440px;margin:auto;display:grid;gap:16px}
+h1{font-size:2rem;font-weight:800;line-height:1.1}
+form{display:flex;gap:8px}
+input,button{font:inherit;border-radius:12px;border:1px solid var(--line);padding:12px 14px}
+input{flex:1;min-width:0;background:var(--card);color:var(--ink)}
+button{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600;cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.item{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--card);color:var(--ink);border-color:var(--line);margin-bottom:8px}
+.head{display:flex;gap:14px;align-items:flex-end;margin-bottom:12px}
+.head img{width:96px;border-radius:10px}
+.head h2{font-size:1.4rem;line-height:1.2}
+.mute{color:var(--mute);font-size:.9rem}
+.row{background:var(--card);border-radius:14px;padding:12px 16px;margin-bottom:8px}
+.row div{display:flex;justify-content:space-between;align-items:baseline}
+.row b{font-size:1.7rem;font-weight:800}
+.bar{height:6px;background:var(--line);border-radius:9px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--acc)}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Placar de Filmes</h1>
+  <form id="f"><input id="q" type="search" placeholder="Nome do filme" aria-label="Nome do filme" required><button>Buscar</button></form>
+  <section id="out" aria-live="polite"><p class="mute">Busque um filme para comparar as notas de cinco fontes.</p></section>
+  <p class="mute"><a href="#" id="demo">Ver um exemplo fictício</a></p>
+</main>
+<script>
+const $=id=>document.getElementById(id), API='/api';
+const SOURCES=[['IMDb',['imdb'],10],['Rotten Tomatoes (crítica)',['tomatoes'],100],['Rotten Tomatoes (público)',['popcorn','tomatoesaudience'],100],['Metacritic',['metacritic'],100],['Letterboxd',['letterboxd'],5]];
+
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function say(t){$('out').replaceChildren(el('p',t,'mute'))}
+async function get(path,params={}){
+  const u=new URL(API+path,location.origin);
+  u.search=new URLSearchParams(params);
+  const r=await fetch(u);
+  if(r.status===401||r.status===403)throw new Error('Acesso recusado. Confira a chave no Netlify.');
+  if(r.status===429)throw new Error('Limite diário da API atingido. Tente amanhã.');
+  if(!r.ok)throw new Error('A API respondeu com erro '+r.status+'.');
+  return r.json();
+}
+function fail(e){say(e instanceof TypeError?'Não foi possível conectar à API. Verifique a internet; se persistir, o navegador pode estar bloqueando a chamada.':e.message)}
+
+$('f').onsubmit=async ev=>{
+  ev.preventDefault();
+  say('Buscando…');
+  try{
+    const d=await get('/search/movie',{query:$('q').value.trim(),limit:8});
+    const list=d.search||[];
+    if(!list.length)return say('Nenhum filme encontrado. Tente o título original.');
+    $('out').replaceChildren(...list.map(m=>{
+      const b=el('button',null,'item');b.type='button';
+      b.append(el('span',m.title),el('span',m.year||'','mute'));
+      b.onclick=()=>open_(m);return b;
+    }));
+  }catch(e){fail(e)}
+};
+async function open_(m){
+  const ids=m.ids||m, imdb=ids.imdbid||ids.imdb||m.imdb_id, tmdb=ids.tmdbid||ids.tmdb||m.tmdb_id;
+  if(!imdb&&!tmdb)return say('Este resultado não tem identificador. Escolha outro.');
+  say('Carregando notas…');
+  try{show(await get(imdb?'/imdb/movie/'+imdb:'/tmdb/movie/'+tmdb))}catch(e){fail(e)}
+}
+function show(m){
+  const head=el('div',null,'head'), info=el('div');
+  if(m.poster){const i=el('img');i.src=m.poster;i.alt='Pôster de '+m.title;head.append(i)}
+  info.append(el('h2',m.title),el('p',m.year||'','mute'));head.append(info);
+  const rows=SOURCES.map(([name,keys,max])=>{
+    const r=(m.ratings||[]).find(x=>keys.includes(x.source)&&x.value!=null);
+    const row=el('div',null,'row'), top=el('div'), bar=el('div',null,'bar'), fill=el('i');
+    const txt=!r?'sem nota':max===100?r.value+(name.startsWith('Rotten')?'%':'/100'):r.value+'/'+max;
+    top.append(el('span',name),el(r?'b':'span',txt,r?'':'mute'));
+    fill.style.width=(r?Math.min(100,r.value/max*100):0)+'%';
+    bar.append(fill);row.append(top,bar);return row;
+  });
+  $('out').replaceChildren(head,...rows);
+}
+$('demo').onclick=e=>{e.preventDefault();show({title:'Filme de exemplo',year:'Notas inventadas',ratings:[{source:'imdb',value:7.8},{source:'tomatoes',value:91},{source:'popcorn',value:84},{source:'metacritic',value:74},{source:'letterboxd',value:3.9}]})};
+</script>
+</body>
+</html>
